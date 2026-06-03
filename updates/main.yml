@@ -4,8 +4,9 @@
 #
 # Also used by Semaphore UI for automated updates via the 'maintenance' user.
 
-- hosts: all
+- name: Update systems
+  hosts: all
   become: true
 
-  tasks:
-    - import_tasks: ./updates.yml
+  roles:
+    - update

@@ -1,0 +1,28 @@
+---
+# Role: packages - monitoring, diagnostics, and utility tools for all hosts.
+
+- name: Install system packages
+  ansible.builtin.apt:
+    name: "{{ packages_list }}"
+    state: present
+    update_cache: true
+
+# Enable and start qemu-guest-agent for hypervisor communication.
+- name: Start qemu-guest-agent
+  ansible.builtin.service:
+    name: qemu-guest-agent
+    state: started
+    enabled: true
+
+# Enable sysstat data collection (disabled by default on Debian/Ubuntu).
+- name: Enable sysstat data collection
+  ansible.builtin.lineinfile:
+    path: /etc/default/sysstat
+    regexp: '^ENABLED='
+    line: 'ENABLED="true"'
+  notify: Restart sysstat
+
+# NTP and timezone commented out: enable once the internal NTP server is available.
+# - name: Set timezone to Europe/Zurich
+#   community.general.timezone:
+#     name: Europe/Zurich

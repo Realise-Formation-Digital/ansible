@@ -1,7 +1,7 @@
 ---
-# Task list: additional system packages for all hosts.
+# Default variables for the packages role.
 
-# Packages installed:
+# System packages installed on all managed hosts.
 #   prometheus-node-exporter  - exports system metrics for Prometheus (port 9100)
 #   nfs-common                - NFS client support for network share mounts
 #   qemu-guest-agent          - integration with the QEMU/Proxmox hypervisor
@@ -25,65 +25,29 @@
 #   apcupsd / apcupsd-doc     - APC UPS management
 #   intel-microcode / iucode-tool - Intel CPU microcode updates
 #   net-tools                 - classic network utilities (ifconfig, netstat, etc.)
-- name: Install packages
-  ansible.builtin.apt:
-    name:
-      - prometheus-node-exporter
-      - nfs-common
-      - qemu-guest-agent
-      - hdparm
-      - inxi
-      - htop
-      - iotop
-      - ncdu
-      - nethogs
-      - mosh
-      - whois
-      - nmap
-      - iperf
-      - dnsutils
-      - rsync
-      - jq
-      - lsof
-      - wget
-      - sysstat
-      - smartmontools
-      - apcupsd
-      - apcupsd-doc
-      - intel-microcode
-      - iucode-tool
-      - net-tools
-    update_cache: true
-
-# Enable and start qemu-guest-agent for hypervisor communication.
-- name: Start guest qemu-guest-agent
-  ansible.builtin.service:
-    name: qemu-guest-agent
-    state: started
-    enabled: true
-
-# Enable sysstat data collection (disabled by default on Debian/Ubuntu).
-- name: Enable sysstat data collection
-  ansible.builtin.lineinfile:
-    path: /etc/default/sysstat
-    regexp: '^ENABLED='
-    line: 'ENABLED="true"'
-
-# Restart sysstat to apply the ENABLED setting change.
-- name: Restart sysstat
-  ansible.builtin.service:
-    name: sysstat
-    state: restarted
-    enabled: true
-
-# NTP and timezone commented out: enable once the internal NTP server is available.
-#- name: Install NTP Server
-#  timesync_ntp_servers:
-#     hostname: docker-ntp.realise.ch
-#     pool: yes
-#     iburst: yes
-#     nts: yes
-
-#- name: Set timezone to Europe/Zurich
-#  community.general.timezone:
-#    name: Europe/Zurich
+packages_list:
+  - prometheus-node-exporter
+  - nfs-common
+  - qemu-guest-agent
+  - hdparm
+  - inxi
+  - htop
+  - iotop
+  - ncdu
+  - nethogs
+  - mosh
+  - whois
+  - nmap
+  - iperf
+  - dnsutils
+  - rsync
+  - jq
+  - lsof
+  - wget
+  - sysstat
+  - smartmontools
+  - apcupsd
+  - apcupsd-doc
+  - intel-microcode
+  - iucode-tool
+  - net-tools

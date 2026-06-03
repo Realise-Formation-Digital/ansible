@@ -1,0 +1,8 @@
+---
+# Handlers for the users role.
+
+# Reload sshd so SSH hardening changes take effect immediately (not just on reboot).
+- name: Reload sshd
+  ansible.builtin.service:
+    name: ssh
+    state: reloaded

@@ -1,0 +1,81 @@
+---
+# Role: docker - Docker CE installation and Portainer Agent deployment on Ubuntu.
+# Uses the modern keyring method (deb822_repository + signed-by) instead of the
+# deprecated apt_key module or fragile shell commands.
+
+# System packages required to fetch the repository key over HTTPS.
+- name: Install prerequisites
+  ansible.builtin.apt:
+    pkg:
+      - ca-certificates
+      - curl
+    state: present
+    update_cache: true
+
+# The /etc/apt/keyrings directory holds the repository GPG key.
+- name: Ensure /etc/apt/keyrings directory exists
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: '0755'
+
+# Download Docker's GPG key with a native module (idempotent, no shell).
+- name: Download Docker GPG key
+  ansible.builtin.get_url:
+    url: https://download.docker.com/linux/ubuntu/gpg
+    dest: /etc/apt/keyrings/docker.asc
+    mode: '0644'
+
+# Register the Docker apt repository using the deb822 format.
+# suites is derived from the host's Ubuntu codename (e.g. jammy, noble).
+- name: Add Docker repository
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: deb
+    uris: https://download.docker.com/linux/ubuntu
+    suites: "{{ ansible_distribution_release }}"
+    components: stable
+    signed_by: /etc/apt/keyrings/docker.asc
+    state: present
+
+# Install Docker Engine and the plugins required for compose and buildx.
+# update_cache refreshes the index so the newly added repo is visible.
+# state: present (not latest) - upgrades are handled by the update role.
+- name: Install Docker
+  ansible.builtin.apt:
+    pkg:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-buildx-plugin
+      - docker-compose-plugin
+    state: present
+    update_cache: true
+
+# Create the 'docker' group to allow daemon access without sudo.
+- name: Create "docker" group
+  ansible.builtin.group:
+    name: docker
+    state: present
+
+# Add the primary admin user to the docker group (defined in group_vars/all/vault.yml).
+- name: Add admin user to "docker" group
+  ansible.builtin.user:
+    name: "{{ vault_admin_user }}"
+    groups: docker
+    append: true
+
+# Start the Portainer Agent container so a central Portainer instance can manage this host.
+# - /var/run/docker.sock: access to the local Docker daemon
+# - /var/lib/docker/volumes: visibility over Docker volumes
+- name: Deploy Portainer Agent
+  community.docker.docker_container:
+    name: portainer_agent
+    image: "portainer/agent:{{ docker_portainer_agent_version }}"
+    state: started
+    restart_policy: always
+    ports:
+      - "{{ docker_portainer_agent_port }}:9001"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/docker/volumes:/var/lib/docker/volumes

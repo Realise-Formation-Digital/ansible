@@ -1,0 +1,9 @@
+---
+# Handlers for the packages role.
+
+# Restart sysstat to apply the ENABLED setting change.
+- name: Restart sysstat
+  ansible.builtin.service:
+    name: sysstat
+    state: restarted
+    enabled: true

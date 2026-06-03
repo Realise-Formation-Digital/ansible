@@ -1,71 +1,69 @@
-<!-- Copilot instructions for agents working on this Ansible repo -->
+<!-- Guidance for AI agents working on this Ansible repo. Mirrors CLAUDE.md. -->
 # Repo overview
 
-This repository is a small set of Ansible playbooks for provisioning Debian/Ubuntu hosts with Docker, system packages, and basic user/SSH hardening. Key entry points:
+Ansible repository for provisioning and maintaining Ubuntu-based VMs in a
+Proxmox homelab. Each VM runs Docker, managed remotely via a Portainer Agent.
+Playbooks are executed by **Semaphore UI** using the `maintenance` user.
 
-- Main top-level playbook: [site.yml](site.yml)
-- First-installation orchestration: [first-installation/main.yml](first-installation/main.yml)
-- Installation subtasks: [first-installation/packages/docker.yml](first-installation/packages/docker.yml), [first-installation/packages/packages.yml](first-installation/packages/packages.yml)
-- User/SSHD adjustments: [first-installation/users/users.yml](first-installation/users/users.yml)
-- Update workflow: [updates/main.yml](updates/main.yml) and [updates/updates.yml](updates/updates.yml)
+# Architecture
 
-# Big picture (what to know first)
+Playbooks are thin; logic lives in **roles** under `roles/` (resolved via
+`roles_path = ./roles` in `ansible.cfg`, relative to the repo root where
+Semaphore runs).
 
-- This project uses simple playbooks (no roles). `include_tasks` stitches smaller yml files together (see `first-installation/main.yml`).
-- The repo configures apt sources, installs Docker & related packages, creates a `docker` group and user membership, pulls a default image and creates multiple containers using `community.docker` modules.
-- Updates are handled separately under `updates/` and include an automated reboot step that uses a hard-coded `test_command` ping target (adjust before running in new environments).
+Entry points:
 
-# Project-specific patterns and conventions
+- `first-installation/main.yml` — full setup for new hosts. Runs roles in order:
+  `update` → `docker` → `packages` → `security` → `users`.
+- `updates/main.yml` — routine patching only. Runs the `update` role.
+- `unifi/reboot.yml` — reboots UniFi switches across sites via REST API on
+  localhost (no SSH). Uses `inventory/localhost.yml` and `unifi/tasks/reboot_site.yml`.
 
-- No Ansible roles: follow the file-level task includes pattern (use `include_tasks` rather than adding roles).
-- Variables are declared inline in `first-installation/main.yml` and `updates/main.yml` (for example `container_count`, `default_container_image`, etc.). Override these with `--extra-vars` when running playbooks.
-- Uses `with_sequence` to create multiple Docker containers: see `first-installation/packages/docker.yml` (container names: `{{ default_container_name }}{{ item }}`).
-- Docker operations use `community.docker.*` modules (ensure the collection is installed on the control machine).
-- Tasks commonly use `ansible.builtin.*` modules (APT, service, stat, reboot). Look for `when:` guards paired with `register` + `stat`.
+Roles:
 
-# Integration points & external dependencies
+- `update` — apt upgrade (`name: "*"`), reboot if `/var/run/reboot-required`
+  exists (`test_command: whoami`), autoremove.
+- `docker` — adds the Docker apt repo via `ansible.builtin.deb822_repository`
+  + a keyring at `/etc/apt/keyrings/docker.asc` (no shell, idempotent),
+  installs docker-ce + plugins, creates the `docker` group, deploys the
+  Portainer Agent (version pinned in `defaults/main.yml`).
+- `packages` — installs the tools listed in `defaults/main.yml:system_packages`;
+  enables qemu-guest-agent and sysstat.
+- `security` — fail2ban, ufw (rules looped from `defaults/main.yml:ufw_rules`,
+  default-deny incoming), unattended-upgrades.
+- `users` — creates `maintenance` (Semaphore, passwordless sudo, docker group)
+  and deploys SSH keys; SSH hardening via a validated drop-in
+  `/etc/ssh/sshd_config.d/99-hardening.conf` that notifies a `Reload sshd` handler.
 
-- External apt repositories and GPG keys are fetched directly (Docker GPG and apt repos). Review these network calls before running offline.
-- The Docker tasks expect the target to be Debian/Ubuntu-like (apt-based) and to be reachable with `become: yes` privileges.
-- The reboot task in `updates/updates.yml` runs `ansible.builtin.reboot` and tests with `ping -c 4 192.168.100.3` — replace that IP for your environment.
-- Ensure `community.docker` collection is available: `ansible-galaxy collection install community.docker` (recommended).
+# Conventions
 
-# Common developer workflows (commands & examples)
+- Prefer native modules over `shell`/`command`; keep tasks idempotent.
+- Use FQCN for every module (`ansible.builtin.*`, `community.docker.*`,
+  `community.general.*`, `ansible.posix.*`).
+- Tunables go in each role's `defaults/main.yml`; secrets go in
+  `group_vars/all/vault.yml` (ansible-vault encrypted).
+- New behavior = new/edited role, not inline playbook tasks.
 
-- Run entire site (requires an inventory):
+# Dependencies
 
-  ansible-playbook -i <inventory> site.yml -K
+- Collections: `community.docker`, `community.general`, `ansible.posix`
+  (`ansible-galaxy collection install -r requirements.yml`).
+- `deb822_repository` requires ansible-core ≥ 2.15 (or
+  `community.general.deb822_repository`).
+- Targets are apt-based (Ubuntu) and reached with `become: true`.
 
-- Run the first-installation sequence only:
+# Workflows
 
-  ansible-playbook -i <inventory> first-installation/main.yml -K
+- Lint: `ansible-lint`
+- Syntax: `ansible-playbook first-installation/main.yml --syntax-check`
+- Dry run: `ansible-playbook first-installation/main.yml --check --ask-vault-pass`
+- Run: `ansible-playbook updates/main.yml --ask-vault-pass`
 
-- Run updates only:
+# Gotchas
 
-  ansible-playbook -i <inventory> updates/main.yml -K
-
-- Run only Docker-related tasks using tags (see `site.yml`):
-
-  ansible-playbook -i <inventory> site.yml --tags install_docker -K
-
-- Override variables at runtime (example):
-
-  ansible-playbook -i <inventory> first-installation/main.yml --extra-vars "container_count=2 default_container_image=alpine" -K
-
-- Debugging: add `-vvv` to increase verbosity and inspect registered vars (e.g., `deb_architecture` in `site.yml`).
-
-# Safety notes & gotchas discovered in code
-
-- There is no inventory in the repository — you must supply one (`-i`).
-- The reboot `test_command` contains a static IP (192.168.100.3). Edit `updates/updates.yml` before use in different networks.
-- The repo assumes a target user `realise` exists when adding them to the `docker` group in `first-installation/packages/docker.yml`.
-
-# Quick references (useful lines/examples)
-
-- `first-installation/main.yml`: uses `include_tasks` to run `updates.yml` and packages (`packages/docker.yml`, `packages/packages.yml`).
-- `packages/docker.yml`: adds apt keys/repos, installs docker packages, creates group `docker`, adds user `realise`, pulls images and creates containers via `community.docker`.
-- `updates/updates.yml`: performs `apt` upgrade, checks `/var/run/reboot-required` and reboots if present.
-
-# If something is unclear
-
-- Tell me which command or flow you want to run (example: "run on a VM" or "test container creation"), and I will update these instructions with exact command arguments and any inventory/variables you'll need.
+- SSH hardening sets `PasswordAuthentication no`. Both `maintenance` and the
+  admin user (`vault_admin_user`) must have keys in vault
+  (`vault_maintenance_ssh_public_key`, `vault_admin_ssh_public_keys`) before a
+  real run, or they lose SSH access (Proxmox console is the fallback).
+- Inventory `inventory/hosts.yml` currently has one host (`test`,
+  192.168.100.240); add hosts there.

@@ -1,0 +1,9 @@
+# Managed by Ansible (users role). Do not edit by hand.
+# SSH hardening drop-in. Overrides defaults via Include in /etc/ssh/sshd_config.
+PermitRootLogin no
+PasswordAuthentication no
+PubkeyAuthentication yes
+KbdInteractiveAuthentication no
+ChallengeResponseAuthentication no
+MaxAuthTries 3
+X11Forwarding no

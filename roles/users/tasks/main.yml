@@ -1,5 +1,5 @@
 ---
-# Task list: user management and SSH hardening.
+# Role: users - maintenance/admin user management and SSH hardening.
 
 # --- maintenance user (Semaphore UI) ---
 
@@ -21,7 +21,6 @@
     validate: visudo -cf %s
 
 # Add the maintenance user to the docker group so Semaphore can run Docker commands.
-# Placed here (after user creation) to ensure the user exists before group assignment.
 - name: Add maintenance user to "docker" group
   ansible.builtin.user:
     name: maintenance
@@ -29,7 +28,6 @@
     append: true
 
 # Deploy the Semaphore SSH public key from vault.yml into authorized_keys.
-# The authorized_key module handles .ssh directory and file creation automatically.
 - name: Set SSH authorized key for maintenance user
   ansible.posix.authorized_key:
     user: maintenance
@@ -37,28 +35,23 @@
     state: present
     exclusive: true
 
+# Deploy the admin user's SSH public keys. REQUIRED before PasswordAuthentication
+# is disabled below, otherwise the admin user loses SSH access.
+- name: Set SSH authorized keys for admin user
+  ansible.posix.authorized_key:
+    user: "{{ vault_admin_user }}"
+    key: "{{ item }}"
+    state: present
+  loop: "{{ vault_admin_ssh_public_keys }}"
+
 # --- SSH hardening ---
 
-# Verify the SSH configuration file exists before modifying it.
-- name: SSHD | Check if sshd config exist
-  ansible.builtin.stat:
-    path: /etc/ssh/sshd_config
-  register: stat_result
-
-# Disable direct root login via SSH (active setting).
-- name: SSHD | Prevent root access via SSH (1/2)
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: '^PermitRootLogin '
-    insertafter: 'LoginGraceTime'
-    line: 'PermitRootLogin no'
-    state: present
-  when: stat_result.stat.exists
-
-# Remove any commented-out #PermitRootLogin line to avoid ambiguity.
-- name: SSHD | Prevent root access via SSH (2/2)
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: '^#PermitRootLogin '
-    state: absent
-  when: stat_result.stat.exists
+# Deploy a validated drop-in config. Ubuntu's sshd_config includes
+# /etc/ssh/sshd_config.d/*.conf, so these directives override the defaults.
+- name: Deploy SSH hardening drop-in
+  ansible.builtin.template:
+    src: 99-hardening.conf.j2
+    dest: /etc/ssh/sshd_config.d/99-hardening.conf
+    mode: '0644'
+    validate: sshd -t -f %s
+  notify: Reload sshd

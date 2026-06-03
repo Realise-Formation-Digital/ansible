@@ -12,6 +12,12 @@ vault_maintenance_ssh_public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBl+fQOLU
 # Username of the primary admin user added to the docker group.
 vault_admin_user: "realise"
 
+# SSH public keys for the admin user (vault_admin_user). One or more.
+# REQUIRED before the SSH hardening drop-in disables PasswordAuthentication,
+# otherwise the admin user loses SSH access (Proxmox console remains as fallback).
+vault_admin_ssh_public_keys:
+  - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... realise@host"
+
 # --- UniFi API ---
 
 # IP or hostname of the UniFi Console (UDM, UDM-Pro, Cloud Key Gen2+).

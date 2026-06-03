@@ -74,23 +74,30 @@ Create two inventory entries:
 
 ## Architecture
 
-Two main entry points for managed hosts:
+Playbooks are thin and delegate to **roles** under `roles/`. Roles are resolved
+via `roles_path = ./roles` in `ansible.cfg` (relative to the repo root, where
+Semaphore runs playbooks).
 
-- **`first-installation/main.yml`** — Full setup for new hosts, in order:
-  1. `updates/updates.yml` — apt upgrade + conditional reboot
-  2. `packages/docker.yml` — Docker CE + Portainer Agent (port 9001)
-  3. `packages/packages.yml` — monitoring, diagnostics, and utility tools
-  4. `security/security.yml` — ufw firewall, fail2ban, unattended-upgrades
-  5. `users/users.yml` — `maintenance` user + SSH key + SSH hardening
+Three entry points for managed hosts:
 
-- **`updates/main.yml`** — Routine patching only, scheduled via Semaphore.
+- **`first-installation/main.yml`** — Full setup for new hosts. Runs roles in order:
+  1. `update` — apt upgrade + conditional reboot
+  2. `docker` — Docker CE + Portainer Agent (port 9001)
+  3. `packages` — monitoring, diagnostics, and utility tools
+  4. `security` — ufw firewall, fail2ban, unattended-upgrades
+  5. `users` — `maintenance`/admin users + SSH keys + SSH hardening
 
-- **`unifi/reboot.yml`** — Reboots UniFi switches across 3 sites via REST API. Runs on localhost, no SSH needed. Uses `inventory/localhost.yml`.
+- **`updates/main.yml`** — Routine patching only (runs the `update` role), scheduled via Semaphore.
+
+- **`unifi/reboot.yml`** — Reboots UniFi switches across 3 sites via REST API. Runs on localhost, no SSH needed. Uses `inventory/localhost.yml`. Kept as a flat playbook (not a role).
 
 ### Key notes
 
 - All secrets in `group_vars/all/vault.yml` — one vault file, one password for Semaphore.
+- Role tunables live in each role's `defaults/main.yml` (e.g. `system_packages`, `ufw_rules`, `portainer_agent_version`).
+- Docker apt repo added via `ansible.builtin.deb822_repository` + keyring at `/etc/apt/keyrings/docker.asc` (idempotent, no shell). Requires ansible-core ≥ 2.15.
 - ufw open ports: 22 (SSH), 3000 (Grafana), 9001 (Portainer Agent), 9090 (Prometheus), 9100 (node exporter); outgoing 514 UDP/TCP (syslog).
 - `maintenance` user: passwordless sudo, in `docker` group, SSH key from vault.
-- Portainer Agent pinned to `2.21.0` in `docker.yml`.
-- NTP and timezone in `packages.yml` are commented out pending internal NTP server.
+- SSH hardening (`users` role) deploys `/etc/ssh/sshd_config.d/99-hardening.conf` and reloads sshd. It sets `PasswordAuthentication no`: both `maintenance` and `vault_admin_user` need keys in vault (`vault_maintenance_ssh_public_key`, `vault_admin_ssh_public_keys`) before a real run, or they lose SSH access (Proxmox console is the fallback).
+- Portainer Agent pinned to `2.21.0` in `roles/docker/defaults/main.yml`.
+- NTP and timezone in the `packages` role are commented out pending internal NTP server.

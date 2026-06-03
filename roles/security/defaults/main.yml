@@ -1,0 +1,18 @@
+---
+# Default variables for the security role.
+
+# ufw rules. direction defaults to 'in' when omitted.
+#   22   SSH
+#   9001 Portainer Agent
+#   9100 Prometheus node exporter
+#   9090 Prometheus server
+#   3000 Grafana web UI
+#   514  outgoing syslog (UDP + TCP) to an external syslog server
+security_ufw_rules:
+  - { rule: allow, port: '22', proto: tcp }
+  - { rule: allow, port: '9001', proto: tcp }
+  - { rule: allow, port: '9100', proto: tcp }
+  - { rule: allow, port: '9090', proto: tcp }
+  - { rule: allow, port: '3000', proto: tcp }
+  - { rule: allow, port: '514', proto: udp, direction: out }
+  - { rule: allow, port: '514', proto: tcp, direction: out }

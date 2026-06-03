@@ -3,7 +3,7 @@
 # Called by reboot.yml with loop variable: site (with keys 'name' and 'id').
 
 # Retrieve all devices managed by this site.
-- name: "{{ site.name }} | Get all devices"
+- name: "Get all devices for site {{ site.name }}"
   ansible.builtin.uri:
     url: "https://{{ vault_unifi_host }}/proxy/network/api/s/{{ site.id }}/stat/device"
     method: GET
@@ -15,12 +15,12 @@
   register: devices_response
 
 # Filter the device list to switches only (UniFi type: "usw").
-- name: "{{ site.name }} | Filter switches"
+- name: "Filter switches for site {{ site.name }}"
   ansible.builtin.set_fact:
     site_switches: "{{ devices_response.json.data | selectattr('type', 'equalto', 'usw') | list }}"
 
 # Display which switches will be rebooted before proceeding.
-- name: "{{ site.name }} | Show switches to be rebooted"
+- name: "Show switches to be rebooted for site {{ site.name }}"
   ansible.builtin.debug:
     msg: "Rebooting: {{ item.name }} (MAC: {{ item.mac }})"
   loop: "{{ site_switches }}"
@@ -28,7 +28,7 @@
     label: "{{ item.name }}"
 
 # Send a restart command to each switch via the device manager API.
-- name: "{{ site.name }} | Reboot switches"
+- name: "Reboot switches for site {{ site.name }}"
   ansible.builtin.uri:
     url: "https://{{ vault_unifi_host }}/proxy/network/api/s/{{ site.id }}/cmd/devmgr"
     method: POST

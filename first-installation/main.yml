@@ -2,19 +2,20 @@
 # First installation playbook for new hosts.
 # Run with: ansible-playbook first-installation/main.yml -i <inventory>
 #
-# Execution order:
-#   1. updates.yml      - update all packages and reboot if required
-#   2. docker.yml       - install Docker and Portainer Agent
-#   3. packages.yml     - install additional system packages
-#   4. security.yml     - configure firewall (ufw), fail2ban, unattended-upgrades
-#   5. users.yml        - create users and harden SSH configuration
+# Roles run in order:
+#   update    - upgrade all packages and reboot if required
+#   docker    - install Docker CE and deploy the Portainer Agent
+#   packages  - install monitoring, diagnostics, and utility tools
+#   security  - configure ufw, fail2ban, unattended-upgrades
+#   users     - create maintenance/admin users and harden SSH
 
-- hosts: all
+- name: First installation
+  hosts: all
   become: true
 
-  tasks:
-    - import_tasks: ../updates/updates.yml
-    - import_tasks: ./packages/docker.yml
-    - import_tasks: ./packages/packages.yml
-    - import_tasks: ./security/security.yml
-    - import_tasks: ./users/users.yml
+  roles:
+    - update
+    - docker
+    - packages
+    - security
+    - users

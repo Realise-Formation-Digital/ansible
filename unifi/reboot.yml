@@ -14,7 +14,8 @@
 #   Vault key: vault-password (from Key Store)
 #   SSH key:   none required
 
-- hosts: localhost
+- name: Reboot UniFi switches across all sites
+  hosts: localhost
   gather_facts: false
 
   tasks:
