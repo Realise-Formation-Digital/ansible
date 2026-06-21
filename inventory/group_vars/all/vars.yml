@@ -1,0 +1,22 @@
+---
+# Non-secret variables for the whole cluster.
+# Secrets live in vault.yml (encrypted) and are referenced via vault_* keys.
+
+# --- security role ---
+security_user_name: marcotribuzio
+# Password is pulled from the encrypted vault (see vault.yml).
+security_user_password: "{{ vault_marcotribuzio_password }}"
+# Public key pushed to the host's authorized_keys.
+# Generate with: ssh-keygen -t ed25519 -f ~/.ssh/homelab_ed25519
+security_user_pubkey_path: "~/.ssh/homelab_ed25519.pub"
+# Ports opened by UFW (SSH is always allowed). node-exporter = 9100.
+security_allowed_ports:
+  - 9100
+
+# --- docker role ---
+docker_users:
+  - "{{ security_user_name }}"
+docker_default_image: ubuntu
+docker_default_container_name: docker
+docker_default_container_command: sleep 1d
+docker_container_count: 4

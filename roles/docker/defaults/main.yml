@@ -1,0 +1,30 @@
+---
+docker_prereq_packages:
+  - apt-transport-https
+  - ca-certificates
+  - curl
+  - gnupg
+  - software-properties-common
+  - python3-pip
+  - python3-setuptools
+  - virtualenv
+
+docker_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+
+docker_keyring_path: /etc/apt/keyrings/docker.asc
+docker_gpg_url: https://download.docker.com/linux/ubuntu/gpg
+docker_apt_repo_base: https://download.docker.com/linux/ubuntu
+
+# Users added to the docker group.
+docker_users: []
+
+# Default containers spun up after install.
+docker_default_image: ubuntu
+docker_default_container_name: docker
+docker_default_container_command: sleep 1d
+docker_container_count: 4

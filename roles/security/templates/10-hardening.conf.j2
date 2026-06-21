@@ -1,0 +1,7 @@
+{{ ansible_managed | comment }}
+# SSH hardening managed by the security role.
+PermitRootLogin {{ security_ssh_permit_root_login }}
+PasswordAuthentication {{ security_ssh_password_authentication }}
+PubkeyAuthentication {{ security_ssh_pubkey_authentication }}
+ChallengeResponseAuthentication no
+KbdInteractiveAuthentication no

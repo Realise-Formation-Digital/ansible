@@ -1,0 +1,11 @@
+---
+# Template for the encrypted secrets file. DO NOT put real secrets here.
+#
+# Setup:
+#   1. cp inventory/group_vars/all/vault.yml.example inventory/group_vars/all/vault.yml
+#   2. Edit vault.yml and set the real password.
+#   3. Encrypt it:  ansible-vault encrypt inventory/group_vars/all/vault.yml
+#
+# vault.yml is git-ignored so the real (encrypted) secret never lands in the repo.
+# Edit later with: ansible-vault edit inventory/group_vars/all/vault.yml
+vault_marcotribuzio_password: "CHANGE_ME_BEFORE_ENCRYPTING"

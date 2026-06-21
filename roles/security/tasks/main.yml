@@ -1,0 +1,111 @@
+---
+# IMPORTANT: the user and SSH key are set up BEFORE password auth is disabled,
+# so a single (bootstrap) run never locks you out.
+
+- name: Ensure primary user exists
+  ansible.builtin.user:
+    name: "{{ security_user_name }}"
+    password: "{{ security_user_password | password_hash('sha512') }}"
+    groups: "{{ security_user_groups }}"
+    append: true
+    shell: "{{ security_user_shell }}"
+    create_home: true
+
+- name: Grant passwordless sudo to the primary user
+  ansible.builtin.copy:
+    dest: "/etc/sudoers.d/10-{{ security_user_name }}"
+    content: "{{ security_user_name }} ALL=(ALL) NOPASSWD:ALL\n"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: visudo -cf %s
+
+- name: Deploy SSH public key for the primary user
+  ansible.posix.authorized_key:
+    user: "{{ security_user_name }}"
+    key: "{{ lookup('file', security_user_pubkey_path) }}"
+    state: present
+    exclusive: false
+
+# --- SSH hardening (after the key is in place) ---
+- name: Harden sshd via drop-in config
+  ansible.builtin.template:
+    src: 10-hardening.conf.j2
+    dest: /etc/ssh/sshd_config.d/10-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: sshd -t -f %s
+  notify: Restart sshd
+
+# --- UFW firewall ---
+- name: Set UFW default policies
+  community.general.ufw:
+    direction: "{{ item.direction }}"
+    policy: "{{ item.policy }}"
+  loop:
+    - { direction: incoming, policy: deny }
+    - { direction: outgoing, policy: allow }
+
+- name: Allow SSH through UFW
+  community.general.ufw:
+    rule: allow
+    name: OpenSSH
+
+- name: Allow declared service ports through UFW
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+  loop: "{{ security_ufw_allowed_ports }}"
+
+- name: Enable UFW
+  community.general.ufw:
+    state: enabled
+
+# --- fail2ban ---
+- name: Install fail2ban
+  ansible.builtin.apt:
+    name: fail2ban
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Configure fail2ban jail
+  ansible.builtin.template:
+    src: jail.local.j2
+    dest: /etc/fail2ban/jail.local
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart fail2ban
+
+- name: Enable and start fail2ban
+  ansible.builtin.service:
+    name: fail2ban
+    state: started
+    enabled: true
+
+# --- unattended-upgrades ---
+- name: Install unattended-upgrades
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Enable periodic apt updates
+  ansible.builtin.template:
+    src: 20auto-upgrades.j2
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Configure unattended-upgrades behaviour
+  ansible.builtin.template:
+    src: 50unattended-upgrades.j2
+    dest: /etc/apt/apt.conf.d/52unattended-upgrades-local
+    owner: root
+    group: root
+    mode: "0644"

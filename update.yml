@@ -1,0 +1,26 @@
+---
+- name: Update and maintain cluster nodes
+  hosts: homelab
+  become: true
+  tasks:
+    - name: Upgrade all packages to the latest version
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+        name: "*"
+        state: latest  # noqa: package-latest -- explicit maintenance upgrade
+
+    - name: Check if a reboot is required
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+        get_checksum: false
+      register: reboot_required_file
+
+    - name: Reboot the node if required
+      ansible.builtin.reboot:
+        reboot_timeout: 600
+      when: reboot_required_file.stat.exists
+
+    - name: Remove dependencies that are no longer required
+      ansible.builtin.apt:
+        autoremove: true

@@ -1,0 +1,23 @@
+---
+# --- primary user ---
+security_user_name: marcotribuzio
+security_user_groups: [sudo]
+security_user_shell: /bin/bash
+# security_user_password and security_user_pubkey_path come from group_vars.
+
+# --- SSH hardening ---
+security_ssh_permit_root_login: "no"
+security_ssh_password_authentication: "no"
+security_ssh_pubkey_authentication: "yes"
+
+# --- UFW ---
+security_ufw_allowed_ports: "{{ security_allowed_ports | default([]) }}"
+
+# --- fail2ban ---
+security_fail2ban_bantime: 1h
+security_fail2ban_findtime: 10m
+security_fail2ban_maxretry: 5
+
+# --- unattended-upgrades ---
+security_unattended_automatic_reboot: false
+security_unattended_reboot_time: "03:00"

@@ -1,0 +1,17 @@
+# macOS
+.DS_Store
+
+# IDE
+.idea/
+*.iml
+
+# Ansible
+.ansible/
+*.retry
+.vault_pass
+# Real secrets file — only the .example template is tracked
+inventory/group_vars/all/vault.yml
+collections/
+
+# Local overrides
+inventory/host_vars/
