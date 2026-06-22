@@ -4,18 +4,17 @@ common_base_packages:
   - prometheus-node-exporter
   - nfs-common
   - qemu-guest-agent
-  - hdparm
   - inxi
   - htop
   - mosh
   - whois
   - nmap
   - iperf
-  - apcupsd
-  - apcupsd-doc
-  - intel-microcode
-  - iucode-tool
   - net-tools
 
 # Don't hit apt mirrors if the cache is fresher than this (seconds).
 common_apt_cache_valid_time: 3600
+
+# Kernel tuning for Proxmox guests: host over-commits RAM, so lean on the
+# hypervisor before swapping inside the guest.
+common_swappiness: 10

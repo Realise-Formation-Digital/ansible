@@ -11,3 +11,17 @@
     name: qemu-guest-agent
     state: started
     enabled: true
+
+- name: Enable periodic fstrim to reclaim thin-provisioned disk
+  ansible.builtin.systemd:
+    name: fstrim.timer
+    state: started
+    enabled: true
+
+- name: Tune swappiness for virtualized guest
+  ansible.posix.sysctl:
+    name: vm.swappiness
+    value: "{{ common_swappiness }}"
+    state: present
+    sysctl_file: /etc/sysctl.d/60-common-vm.conf
+    reload: true
