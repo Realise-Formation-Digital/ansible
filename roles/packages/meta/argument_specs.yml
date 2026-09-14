@@ -1,0 +1,23 @@
+---
+argument_specs:
+  main:
+    short_description: Monitoring, diagnostics and utility packages.
+    options:
+      packages_list:
+        type: list
+        elements: str
+        required: true
+        description: Installed on every host.
+      packages_list_kvm_guest:
+        type: list
+        elements: str
+        default:
+          - qemu-guest-agent
+        description: Installed only inside a KVM/QEMU guest.
+      packages_list_intel_baremetal:
+        type: list
+        elements: str
+        default:
+          - intel-microcode
+          - iucode-tool
+        description: Installed only on Intel bare metal.

@@ -1,0 +1,16 @@
+---
+# The path Semaphore actually installs. Semaphore probes fixed paths inside the
+# repo - roles/requirements.yml and collections/requirements.yml - and never the
+# root requirements.yml. Keep this file in sync with /requirements.yml.
+#
+# Do NOT create roles/requirements.yml: Semaphore installs it with
+# `-p roles --force`, i.e. into the directory holding this repo's own roles, so a
+# name collision would overwrite repo code.
+
+collections:
+  - name: community.docker
+    version: ">=3.4.0,<5.0.0"
+  - name: community.general
+    version: ">=8.0.0,<12.0.0"
+  - name: ansible.posix
+    version: ">=1.5.0,<3.0.0"

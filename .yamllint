@@ -1,0 +1,21 @@
+---
+# Matches the line length ansible-lint's bundled yamllint uses, so `yamllint .`
+# and `ansible-lint` agree instead of contradicting each other.
+extends: default
+
+ignore: |
+  .idea/
+  .venv/
+  ansible_collections/
+
+rules:
+  line-length:
+    max: 160
+  truthy:
+    allowed-values: ["true", "false"]
+    check-keys: false
+  comments-indentation: disable
+  # The repo uses the readable inline-dict style { a: 1, b: 2 } for ufw rules
+  # and site entries.
+  braces:
+    max-spaces-inside: 1

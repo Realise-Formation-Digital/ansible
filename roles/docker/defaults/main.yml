@@ -6,3 +6,7 @@ docker_portainer_agent_version: "2.21.0"
 
 # Port the Portainer Agent listens on (also opened in the security role).
 docker_portainer_agent_port: 9001
+
+# Deploy the Portainer Agent container. Set to false for hosts that only need
+# the Docker engine.
+docker_deploy_portainer_agent: true

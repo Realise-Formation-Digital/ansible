@@ -1,18 +1,37 @@
 ---
 # Role: packages - monitoring, diagnostics, and utility tools for all hosts.
 
+# qemu-guest-agent and intel-microcode are not valid everywhere, so the list is
+# assembled per host instead of being installed unconditionally.
+- name: Compute the effective package list for this host
+  ansible.builtin.set_fact:
+    packages_effective: >-
+      {{ packages_list
+         + (packages_list_kvm_guest
+            if (ansible_virtualization_role == 'guest'
+                and ansible_virtualization_type in ['kvm', 'QEMU'])
+            else [])
+         + (packages_list_intel_baremetal
+            if (ansible_virtualization_role == 'NA'
+                and 'GenuineIntel' in (ansible_processor | join(' ')))
+            else []) }}
+
 - name: Install system packages
   ansible.builtin.apt:
-    name: "{{ packages_list }}"
+    name: "{{ packages_effective }}"
     state: present
     update_cache: true
+    cache_valid_time: 3600
 
-# Enable and start qemu-guest-agent for hypervisor communication.
-- name: Start qemu-guest-agent
+# Only meaningful in a KVM/QEMU guest; the unit does not exist elsewhere.
+- name: Enable and start qemu-guest-agent
   ansible.builtin.service:
     name: qemu-guest-agent
     state: started
     enabled: true
+  when:
+    - ansible_virtualization_role == 'guest'
+    - ansible_virtualization_type in ['kvm', 'QEMU']
 
 # Enable sysstat data collection (disabled by default on Debian/Ubuntu).
 - name: Enable sysstat data collection
@@ -21,6 +40,16 @@
     regexp: '^ENABLED='
     line: 'ENABLED="true"'
   notify: Restart sysstat
+
+# Boot-time enablement must NOT live in the handler: a handler only fires on the
+# single run where the lineinfile above reported changed. If that file is later
+# hand-edited or the package reinstalled, sysstat would silently stop starting
+# at boot.
+- name: Enable and start sysstat
+  ansible.builtin.service:
+    name: sysstat
+    state: started
+    enabled: true
 
 # NTP and timezone commented out: enable once the internal NTP server is available.
 # - name: Set timezone to Europe/Zurich

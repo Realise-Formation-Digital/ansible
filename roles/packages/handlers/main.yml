@@ -1,9 +1,9 @@
 ---
 # Handlers for the packages role.
 
-# Restart sysstat to apply the ENABLED setting change.
+# Restart only. Boot-time enablement lives in tasks/main.yml, because a handler
+# would only run it once, on the run where the config actually changed.
 - name: Restart sysstat
   ansible.builtin.service:
     name: sysstat
     state: restarted
-    enabled: true

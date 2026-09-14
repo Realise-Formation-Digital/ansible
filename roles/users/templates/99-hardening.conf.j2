@@ -4,6 +4,8 @@ PermitRootLogin no
 PasswordAuthentication no
 PubkeyAuthentication yes
 KbdInteractiveAuthentication no
-ChallengeResponseAuthentication no
 MaxAuthTries 3
 X11Forwarding no
+
+# Only the managed accounts may log in over SSH.
+AllowUsers {{ automation_user }} {{ admin_user }}

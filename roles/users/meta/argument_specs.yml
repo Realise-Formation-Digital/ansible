@@ -1,0 +1,47 @@
+---
+# The users_admin_password* vars are deliberately NOT declared here: a failed
+# argument-spec validation prints the offending values into the run log, and
+# no_log does not apply to spec validation. They are validated by the preflight
+# role instead, where the asserts carry no_log.
+
+argument_specs:
+  main:
+    short_description: Create the service/admin accounts, rotate the admin password, harden sshd.
+    options:
+      automation_user:
+        type: str
+        required: true
+        description: Service account that runs this repo's playbooks. Password-locked, key-only.
+      automation_ssh_public_key:
+        type: str
+        required: true
+        description: Full OpenSSH public key for automation_user. Must not be truncated.
+      admin_user:
+        type: str
+        required: true
+        description: Human account for interactive access and the Proxmox console.
+      admin_ssh_public_keys:
+        type: list
+        elements: str
+        required: true
+      admin_groups:
+        type: list
+        elements: str
+        default:
+          - sudo
+          - docker
+      users_authorized_keys_exclusive:
+        type: bool
+        default: true
+      users_harden_ssh:
+        type: bool
+        default: true
+      users_lock_root:
+        type: bool
+        default: true
+      users_remove_legacy_maintenance:
+        type: bool
+        default: false
+      users_legacy_automation_user:
+        type: str
+        default: maintenance

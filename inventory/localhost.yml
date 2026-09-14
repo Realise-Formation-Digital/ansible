@@ -2,9 +2,13 @@
 # Inventory for playbooks that run locally via API (no SSH required).
 # Used by: unifi/reboot.yml
 # In Semaphore: set inventory type to "File" and path to "inventory/localhost.yml".
+#
+# ansible_python_interpreter is deliberately NOT pinned here: hardcoding
+# /usr/bin/python3 would defeat interpreter_python = auto_silent and, if
+# Semaphore runs Ansible from a virtualenv, would force the local connection
+# onto the system Python and lose the venv's libraries.
 
 all:
   hosts:
     localhost:
       ansible_connection: local
-      ansible_python_interpreter: /usr/bin/python3

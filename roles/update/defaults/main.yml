@@ -1,0 +1,13 @@
+---
+# Default variables for the update role.
+# Mapped from Semaphore extra vars with safe defaults: a schedule that passes
+# nothing does NOT reboot.
+
+update_reboot_allowed: "{{ reboot_allowed | default(false) }}"
+
+# Reboot window, evaluated against the TARGET host's local time, independent of
+# the Semaphore server's timezone. 0-24 means "any hour".
+update_reboot_window_start_hour: 0
+update_reboot_window_end_hour: 24
+
+update_reboot_timeout: 900
