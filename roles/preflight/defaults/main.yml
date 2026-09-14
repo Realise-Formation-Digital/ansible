@@ -1,0 +1,10 @@
+---
+# Default variables for the preflight role.
+
+# The admin-password asserts are only meaningful for playbooks that run the
+# 'users' role (bootstrap, first-installation). updates/main.yml sets this to
+# false so it does not require the ADMIN_PASSWORD_HASH secret.
+preflight_check_admin_password: true
+
+# The factory password every machine ships with. Rejected as a rotation target.
+preflight_factory_password: realise

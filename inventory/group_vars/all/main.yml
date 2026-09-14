@@ -1,0 +1,60 @@
+---
+# Non-secret configuration for all hosts and for the localhost/API playbooks.
+#
+# Loaded automatically because this file sits next to inventory/hosts.yml and
+# inventory/localhost.yml: Ansible resolves group_vars/ relative to the directory
+# of the inventory source. A group_vars/ at the repo root would NOT be loaded by
+# either of them - that is the bug this layout fixes.
+#
+# Secrets do NOT live here. They arrive as extra vars / environment variables
+# from a Semaphore Environment, or from -e @local-secrets.yml on the CLI.
+# See docs/SEMAPHORE.md.
+
+# --- service account (runs every playbook in this repo) ---
+# Password-locked, key-only, passwordless sudo. Private key lives in the
+# Semaphore Key Store entry 'ansible-ssh-key'.
+automation_user: ansible
+automation_ssh_public_key: "ssh-ed25519 AAAAREPLACE_WITH_FULL_KEY ansible@semaphore"
+
+# --- human account ---
+# Interactive access and Proxmox console. Key-only over SSH; sudo requires the
+# password, so a stolen SSH key does not grant root on its own.
+admin_user: realise
+admin_ssh_public_keys:
+  - "ssh-ed25519 AAAAREPLACE_WITH_FULL_KEY realise@host"
+admin_groups:
+  - sudo
+  - docker
+
+# Write authorized_keys exclusively (removes unmanaged keys).
+# Set to false for the single run that rotates keys, then back to true.
+users_authorized_keys_exclusive: true
+
+# Master switch for the sshd hardening drop-in.
+users_harden_ssh: true
+
+# --- UniFi (non-secret) ---
+unifi_validate_certs: false
+unifi_reboot_console: false
+
+# --- admin password rotation ---
+# Read from the process environment, i.e. the "Environment Variables" field of a
+# Semaphore Environment. Defined here (not in roles/users/defaults) because the
+# preflight role validates them and runs BEFORE the users role - a role's
+# defaults are not visible to an earlier role.
+#
+# Preferred: supply the pre-computed hash. The salt is inside the hash, so the
+# task is idempotent and no plaintext ever exists anywhere.
+#   mkpasswd -m sha-512 -S "$(openssl rand -base64 12 | tr -dc './A-Za-z0-9' | head -c 16)"
+users_admin_password_hash: "{{ lookup('env', 'ADMIN_PASSWORD_HASH') | default('', true) }}"
+
+# Fallback: plaintext password + a FIXED salt. The salt is mandatory - without
+# it password_hash('sha512') draws a new random salt on every run, so the task
+# reports changed every time and the password actually changes every time.
+users_admin_password: "{{ lookup('env', 'ADMIN_PASSWORD') | default('', true) }}"
+users_admin_password_salt: "{{ lookup('env', 'ADMIN_PASSWORD_SALT') | default('', true) }}"
+
+# The hash actually applied. Derived - do not override.
+users_admin_password_final: >-
+  {{ users_admin_password_hash if (users_admin_password_hash | length > 0)
+     else (users_admin_password | password_hash('sha512', users_admin_password_salt)) }}

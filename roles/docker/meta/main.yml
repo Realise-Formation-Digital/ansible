@@ -1,0 +1,18 @@
+---
+galaxy_info:
+  author: marco.tribuzio
+  namespace: homelab
+  role_name: docker
+  description: Install Docker CE and deploy the Portainer Agent.
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - jammy
+        - noble
+  galaxy_tags:
+    - homelab
+    - ubuntu
+
+dependencies: []

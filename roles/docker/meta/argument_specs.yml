@@ -1,0 +1,18 @@
+---
+argument_specs:
+  main:
+    short_description: Install Docker CE and deploy the Portainer Agent.
+    options:
+      admin_user:
+        type: str
+        required: true
+        description: Account added to the docker group.
+      docker_portainer_agent_version:
+        type: str
+        default: "2.21.0"
+      docker_portainer_agent_port:
+        type: int
+        default: 9001
+      docker_deploy_portainer_agent:
+        type: bool
+        default: true

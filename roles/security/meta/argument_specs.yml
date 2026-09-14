@@ -1,0 +1,30 @@
+---
+argument_specs:
+  main:
+    short_description: ufw firewall, fail2ban and unattended-upgrades.
+    options:
+      security_ssh_port:
+        type: str
+        default: '22'
+        description: Referenced by the SSH ufw rule so the two cannot drift apart.
+      security_ufw_rules:
+        type: list
+        elements: dict
+        required: true
+        description: Applied in order, before the default-deny policy is enabled.
+        options:
+          rule:
+            type: str
+            required: true
+            choices: [allow, deny, limit, reject]
+          port:
+            type: str
+            required: true
+          proto:
+            type: str
+            required: true
+            choices: [tcp, udp, any]
+          direction:
+            type: str
+            default: in
+            choices: [in, out]

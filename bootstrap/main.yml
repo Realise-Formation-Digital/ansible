@@ -1,0 +1,59 @@
+---
+# Run ONCE per brand-new host, authenticating with a credential that ALREADY
+# exists on it - the factory admin account and its factory password - NOT as the
+# automation account, which this playbook is about to create.
+#
+# Semaphore: template "Bootstrap", Key Store entry 'bootstrap-factory'
+#            (type: Login with password, username = admin_user).
+#            Requires sshpass in the runner image.
+# CLI:       ansible-playbook bootstrap/main.yml --limit newvm \
+#              -e ansible_user=realise --ask-pass --ask-become-pass
+#
+# 'ansible_user' passed as an extra var has the highest precedence and overrides
+# both the inventory's ansible_user and ansible.cfg's remote_user.
+#
+# Sequence:
+#   1. connect as the human account, with the factory password
+#   2. preflight: validate keys and the password-rotation source
+#   3. create the automation account: key, locked password, NOPASSWD sudo
+#   4. install the admin account's keys
+#   5. rotate the admin password away from the factory value
+#   6. interlock: do BOTH managed accounts have a usable key?
+#   7. harden sshd: PasswordAuthentication no + AllowUsers
+#
+# From step 7 on, the host is reachable by key only, and every other playbook
+# connects as the automation account.
+
+- name: Bootstrap managed host
+  hosts: "{{ target | default('vms') }}"
+  become: true
+  gather_facts: false
+
+  pre_tasks:
+    # Runs before facts and needs no Python on the target.
+    - name: Ensure a Python interpreter exists
+      ansible.builtin.raw: command -v python3 || (apt-get update -qq && apt-get install -y -qq python3)
+      changed_when: false
+      tags: always
+
+    - name: Gather facts now that Python is guaranteed
+      ansible.builtin.setup:
+      tags: always
+
+    - name: Refuse to bootstrap as the automation account we are about to create
+      ansible.builtin.assert:
+        that:
+          - ansible_user != automation_user
+        fail_msg: >-
+          Bootstrap must NOT run as '{{ automation_user }}' - that account does not
+          exist yet. Use the 'bootstrap-factory' Semaphore key (the human account
+          plus the factory password), or pass
+          -e ansible_user={{ admin_user }} --ask-pass from the CLI.
+        quiet: true
+      tags: always
+
+  roles:
+    - role: preflight
+      tags: [always, preflight]
+    - role: users
+      tags: [users]

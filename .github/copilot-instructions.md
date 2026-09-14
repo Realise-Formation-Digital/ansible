@@ -3,7 +3,7 @@
 
 Ansible repository for provisioning and maintaining Ubuntu-based VMs in a
 Proxmox homelab. Each VM runs Docker, managed remotely via a Portainer Agent.
-Playbooks are executed by **Semaphore UI** using the `maintenance` user.
+Playbooks are executed by **Semaphore UI** using the `ansible` service account.
 
 # Architecture
 
@@ -27,11 +27,13 @@ Roles:
   + a keyring at `/etc/apt/keyrings/docker.asc` (no shell, idempotent),
   installs docker-ce + plugins, creates the `docker` group, deploys the
   Portainer Agent (version pinned in `defaults/main.yml`).
-- `packages` — installs the tools listed in `defaults/main.yml:system_packages`;
+- `packages` — installs the tools listed in `defaults/main.yml:packages_list`;
   enables qemu-guest-agent and sysstat.
-- `security` — fail2ban, ufw (rules looped from `defaults/main.yml:ufw_rules`,
+- `security` — fail2ban, ufw (rules looped from `defaults/main.yml:security_ufw_rules`,
   default-deny incoming), unattended-upgrades.
-- `users` — creates `maintenance` (Semaphore, passwordless sudo, docker group)
+- `users` — creates `ansible` (service: locked password, key-only, NOPASSWD sudo,
+  docker group) and manages `realise` (human: password rotated from the factory
+  value, sudo with password)
   and deploys SSH keys; SSH hardening via a validated drop-in
   `/etc/ssh/sshd_config.d/99-hardening.conf` that notifies a `Reload sshd` handler.
 
@@ -40,8 +42,10 @@ Roles:
 - Prefer native modules over `shell`/`command`; keep tasks idempotent.
 - Use FQCN for every module (`ansible.builtin.*`, `community.docker.*`,
   `community.general.*`, `ansible.posix.*`).
-- Tunables go in each role's `defaults/main.yml`; secrets go in
-  `group_vars/all/vault.yml` (ansible-vault encrypted).
+- Tunables go in each role's `defaults/main.yml`; non-secret config goes in
+  `inventory/group_vars/all/main.yml`. There is no vault: secrets come from the
+  environment (Semaphore Environment, or `local-secrets.yml` +
+  `ADMIN_PASSWORD_HASH` locally).
 - New behavior = new/edited role, not inline playbook tasks.
 
 # Dependencies
@@ -56,14 +60,35 @@ Roles:
 
 - Lint: `ansible-lint`
 - Syntax: `ansible-playbook first-installation/main.yml --syntax-check`
-- Dry run: `ansible-playbook first-installation/main.yml --check --ask-vault-pass`
-- Run: `ansible-playbook updates/main.yml --ask-vault-pass`
+- Dry run: `ansible-playbook first-installation/main.yml --check --diff`
+- Run: `ansible-playbook updates/main.yml`
+- Preflight only, no side effects:
+  `ansible-playbook first-installation/main.yml --limit <host> --tags preflight --check`
 
 # Gotchas
 
-- SSH hardening sets `PasswordAuthentication no`. Both `maintenance` and the
-  admin user (`vault_admin_user`) must have keys in vault
-  (`vault_maintenance_ssh_public_key`, `vault_admin_ssh_public_keys`) before a
-  real run, or they lose SSH access (Proxmox console is the fallback).
-- Inventory `inventory/hosts.yml` currently has one host (`test`,
-  192.168.100.240); add hosts there.
+- SSH hardening sets `PasswordAuthentication no` and `AllowUsers`. Both
+  `automation_user` and `admin_user` need full public keys in
+  `inventory/group_vars/all/main.yml` before a real run. The `preflight` role and
+  the `users` role's lockout interlock both refuse to proceed otherwise; without
+  them the Proxmox console would be the only way back.
+- A brand-new host is NOT reachable as `ansible` — run `bootstrap/main.yml` first,
+  authenticating as `realise` with the factory password.
+- Inventory `inventory/hosts.yml` currently has one host (`test`); add hosts
+  under the `vms` group there.
+
+## Conventions added in the Semaphore refactor
+
+- `group_vars/` lives under `inventory/` and must stay there: Ansible only
+  auto-loads it from the inventory source's directory or the playbook's
+  directory. A repo-root `group_vars/` is silently ignored.
+- There is no vault. Secrets come from the environment (Semaphore Environment,
+  or `local-secrets.yml` + `ADMIN_PASSWORD_HASH` locally).
+- Accounts: `ansible` (service, locked password, key-only, NOPASSWD sudo) and
+  `realise` (human, password rotated from the factory value, sudo with password).
+- Every playbook lists the `preflight` role first, tagged `always`. Put new
+  validation there, not inline in playbooks.
+- Role-level tags: `patch`, `docker`, `packages`, `security`, `users`, `harden`.
+  Targeting uses `--limit` or the `target` variable.
+- `no_log` goes on the individual secret-bearing task, never on a play or block.
+- Add hosts under the `vms` group in `inventory/hosts.yml`.

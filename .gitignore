@@ -3,3 +3,12 @@
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Ansible
+*.retry
+local-secrets.yml
+ansible_collections/
+
+# Python tooling
+.venv/
+__pycache__/

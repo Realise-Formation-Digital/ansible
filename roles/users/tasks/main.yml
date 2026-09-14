@@ -1,57 +1,168 @@
 ---
-# Role: users - maintenance/admin user management and SSH hardening.
+# Role: users - service/admin account management, admin password rotation,
+# and SSH hardening.
+#
+# Account model (see docs/SEMAPHORE.md):
+#   automation_user  service, password-locked, key-only, NOPASSWD sudo
+#   admin_user       human,   password rotated, key-only SSH, sudo WITH password
+#   root             password locked, PermitRootLogin no
+#
+# The two asymmetries are deliberate: the service account needs NOPASSWD because
+# a non-interactive run cannot type anything, but its password is locked, so that
+# NOPASSWD is only reachable by whoever holds the private key. The human account
+# keeps sudo behind a password, so a stolen SSH key does not grant root by itself.
 
-# --- maintenance user (Semaphore UI) ---
-
-# Create the 'maintenance' user used by Semaphore UI for automated updates.
-- name: Create maintenance user
-  ansible.builtin.user:
-    name: maintenance
-    shell: /bin/bash
+# Created here as well as in the docker role, so this role can run standalone
+# during bootstrap - before the docker role has ever executed.
+- name: Ensure "docker" group exists
+  ansible.builtin.group:
+    name: docker
     state: present
-    create_home: true
 
-# Allow the maintenance user to run sudo commands without a password.
-# The file is validated by visudo before being written to prevent syntax errors.
-- name: Grant maintenance user passwordless sudo
+# --- service account ---
+
+- name: Create the automation user
+  ansible.builtin.user:
+    name: "{{ automation_user }}"
+    shell: /bin/bash
+    create_home: true
+    groups:
+      - docker
+    append: true
+    state: present
+
+# This account exists only for the key in the Semaphore Key Store. Locking the
+# password makes the NOPASSWD sudo below unreachable without the private key.
+- name: Lock the automation user's password
+  ansible.builtin.user:
+    name: "{{ automation_user }}"
+    password_lock: true
+
+# NOPASSWD is required: a non-interactive run cannot answer a sudo prompt.
+# The file is validated by visudo before being written.
+- name: Grant the automation user passwordless sudo
   ansible.builtin.copy:
-    dest: /etc/sudoers.d/maintenance
-    content: "maintenance ALL=(ALL) NOPASSWD: ALL\n"
+    dest: "/etc/sudoers.d/{{ automation_user }}"
+    content: "{{ automation_user }} ALL=(ALL) NOPASSWD: ALL\n"
+    owner: root
+    group: root
     mode: '0440'
     validate: visudo -cf %s
 
-# Add the maintenance user to the docker group so Semaphore can run Docker commands.
-- name: Add maintenance user to "docker" group
+- name: Set SSH authorized keys for the automation user
+  ansible.posix.authorized_key:
+    user: "{{ automation_user }}"
+    key: "{{ automation_ssh_public_key }}"
+    state: present
+    manage_dir: true
+    exclusive: "{{ users_authorized_keys_exclusive | bool }}"
+
+# --- human account: groups + password rotation ---
+
+# 'sudo' without NOPASSWD: a stolen SSH key does not grant root on its own.
+# update_password: always converges the hash; with a fixed salt the task is
+# idempotent and only reports changed when the on-disk hash actually differs.
+- name: Ensure the admin user exists with the managed password and groups
   ansible.builtin.user:
-    name: maintenance
-    groups: docker
+    name: "{{ admin_user }}"
+    shell: /bin/bash
+    groups: "{{ admin_groups }}"
     append: true
-
-# Deploy the Semaphore SSH public key from vault.yml into authorized_keys.
-- name: Set SSH authorized key for maintenance user
-  ansible.posix.authorized_key:
-    user: maintenance
-    key: "{{ vault_maintenance_ssh_public_key }}"
+    password: "{{ users_admin_password_final }}"
+    update_password: always
     state: present
-    exclusive: true
+  no_log: true
 
-# Deploy the admin user's SSH public keys. REQUIRED before PasswordAuthentication
-# is disabled below, otherwise the admin user loses SSH access.
-- name: Set SSH authorized keys for admin user
+# exclusive: true together with key: "{{ list | join('\n') }}" is the documented
+# way to be exclusive over MULTIPLE keys. A per-item loop with exclusive: true
+# would keep only the last key.
+- name: Set SSH authorized keys for the admin user
   ansible.posix.authorized_key:
-    user: "{{ vault_admin_user }}"
-    key: "{{ item }}"
+    user: "{{ admin_user }}"
+    key: "{{ admin_ssh_public_keys | join('\n') }}"
     state: present
-  loop: "{{ vault_admin_ssh_public_keys }}"
+    manage_dir: true
+    exclusive: "{{ users_authorized_keys_exclusive | bool }}"
+
+# Proof that the rotation took effect: the hash on disk must be the managed one,
+# therefore no longer the factory password's.
+- name: Read the admin user's shadow entry
+  ansible.builtin.getent:
+    database: shadow
+    key: "{{ admin_user }}"
+  no_log: true
+
+- name: Assert the factory password has been rotated
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.getent_shadow[admin_user][0] == users_admin_password_final
+    fail_msg: >-
+      The admin password on disk is not the managed hash - rotation did not take
+      effect. The factory password may still be active on this host.
+    quiet: true
+  no_log: true
+
+- name: Lock the root account password
+  ansible.builtin.user:
+    name: root
+    password_lock: true
+  when: users_lock_root | bool
+
+# --- legacy automation account cleanup (opt-in) ---
+
+- name: Remove the legacy automation sudoers drop-in
+  ansible.builtin.file:
+    path: "/etc/sudoers.d/{{ users_legacy_automation_user }}"
+    state: absent
+  when: users_remove_legacy_maintenance | bool
+
+- name: Remove the legacy automation user
+  ansible.builtin.user:
+    name: "{{ users_legacy_automation_user }}"
+    state: absent
+    remove: true
+  when: users_remove_legacy_maintenance | bool
 
 # --- SSH hardening ---
 
-# Deploy a validated drop-in config. Ubuntu's sshd_config includes
-# /etc/ssh/sshd_config.d/*.conf, so these directives override the defaults.
+# Lockout interlock. Checking the CONNECTING user is not enough: during bootstrap
+# the connecting user is the human account authenticating with the factory
+# PASSWORD, and it may not have any key yet. Both managed accounts must have a
+# usable key on disk before password auth is switched off.
+- name: Read authorized_keys of the managed accounts
+  ansible.builtin.slurp:
+    src: "~{{ item }}/.ssh/authorized_keys"
+  register: users_managed_authorized_keys
+  loop: "{{ [automation_user, admin_user] }}"
+  when: users_harden_ssh | bool
+  tags: [harden]
+
+- name: Assert both managed accounts have a usable key before disabling password auth
+  ansible.builtin.assert:
+    that:
+      - (item.content | b64decode).splitlines()
+        | select('match', '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-)') | list | length > 0
+    fail_msg: >-
+      Refusing to set 'PasswordAuthentication no': no valid SSH key on disk for
+      '{{ item.item }}'. Disabling password auth now would lock you out of this
+      host - the Proxmox console would be the only way back.
+    quiet: true
+  loop: "{{ users_managed_authorized_keys.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: users_harden_ssh | bool
+  tags: [harden]
+
+# Ubuntu's sshd_config includes /etc/ssh/sshd_config.d/*.conf, so these
+# directives override the defaults.
 - name: Deploy SSH hardening drop-in
   ansible.builtin.template:
     src: 99-hardening.conf.j2
     dest: /etc/ssh/sshd_config.d/99-hardening.conf
+    owner: root
+    group: root
     mode: '0644'
     validate: sshd -t -f %s
   notify: Reload sshd
+  when: users_harden_ssh | bool
+  tags: [harden]

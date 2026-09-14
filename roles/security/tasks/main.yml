@@ -10,6 +10,7 @@
     name: fail2ban
     state: present
     update_cache: true
+    cache_valid_time: 3600
 
 # Enable and start fail2ban (default config protects SSH out of the box).
 - name: Enable and start fail2ban
@@ -25,9 +26,12 @@
   ansible.builtin.apt:
     name: ufw
     state: present
+    update_cache: true
+    cache_valid_time: 3600
 
-# Apply all firewall rules. SSH (22) is in the list and is applied before the
-# default-deny policy below, so we never lock ourselves out.
+# Apply all firewall rules. Order matters: the SSH rule is in the list and is
+# applied BEFORE the default-deny policy below, so we never lock ourselves out.
+# Keep security_ssh_port and the '22' rule in sync if you move SSH.
 - name: Configure ufw rules
   community.general.ufw:
     rule: "{{ item.rule }}"
@@ -55,6 +59,8 @@
       - unattended-upgrades
       - apt-listchanges
     state: present
+    update_cache: true
+    cache_valid_time: 3600
 
 # Enable and start the unattended-upgrades service.
 - name: Enable and start unattended-upgrades

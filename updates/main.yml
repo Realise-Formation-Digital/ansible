@@ -1,12 +1,21 @@
 ---
-# Playbook for periodic host updates.
-# Run with: ansible-playbook updates/main.yml -i <inventory>
+# Routine patching only. Scheduled by Semaphore.
 #
-# Also used by Semaphore UI for automated updates via the 'maintenance' user.
+# serial and max_fail_percentage are templatable only from extra vars, which is
+# exactly the Semaphore case (Environment -> Extra Variables).
+#
+# preflight_check_admin_password: false - this playbook does not touch accounts,
+# so it must not require the ADMIN_PASSWORD_HASH secret.
 
 - name: Update systems
-  hosts: all
+  hosts: "{{ target | default('all') }}"
   become: true
+  serial: "{{ batch | default(1) }}"
+  max_fail_percentage: "{{ update_max_fail_percentage | default(20) | int }}"
 
   roles:
-    - update
+    - role: preflight
+      preflight_check_admin_password: false
+      tags: [always, preflight]
+    - role: update
+      tags: [patch, update]

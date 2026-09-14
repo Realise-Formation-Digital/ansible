@@ -1,8 +1,20 @@
 ---
-# Ansible Galaxy collection dependencies.
-# Install with: ansible-galaxy collection install -r requirements.yml
+# Ansible Galaxy dependencies. Install with:
+#   ansible-galaxy collection install -r requirements.yml
+#
+# Semaphore does NOT read this file - it installs collections/requirements.yml.
+# Keep the two in sync.
+#
+# Some Semaphore versions invoke `ansible-galaxy install -r <file>` (roles
+# semantics), which errors on a collections-only file; the empty roles: key below
+# keeps that invocation valid.
 
 collections:
   - name: community.docker
+    version: ">=3.4.0,<5.0.0"
   - name: community.general
+    version: ">=8.0.0,<12.0.0"
   - name: ansible.posix
+    version: ">=1.5.0,<3.0.0"
+
+roles: []

@@ -1,0 +1,89 @@
+---
+# Role: preflight - fail fast, before any role mutates the host.
+# Assert-only: makes no changes and is safe under --check.
+#
+# Listed first in the roles: section of every playbook and tagged 'always', so
+# no role can execute without these having passed - not even with --tags docker.
+
+- name: Assert account variables are defined and non-empty
+  ansible.builtin.assert:
+    that:
+      - automation_user is string and automation_user | length > 0
+      - admin_user is string and admin_user | length > 0
+      - admin_ssh_public_keys is sequence
+      - admin_ssh_public_keys | length > 0
+    fail_msg: >-
+      Account vars missing. inventory/group_vars/all/main.yml is only auto-loaded
+      when it sits next to the inventory file - check the path.
+    quiet: true
+  tags: [always, preflight]
+
+- name: Assert every SSH public key is real (not truncated or a placeholder)
+  ansible.builtin.assert:
+    that:
+      - item is match('^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/]{60,}={0,3}( .*)?$')
+      - "'...' not in item"
+      - "'REPLACE' not in item"
+    fail_msg: "Placeholder or truncated SSH key rejected: '{{ item[:40] }}...'"
+    quiet: true
+  loop: "{{ [automation_ssh_public_key] + admin_ssh_public_keys }}"
+  loop_control:
+    label: "{{ item.split(' ')[0] }} ...{{ item[-20:] }}"
+  tags: [always, preflight]
+
+- name: Assert target OS is apt-based
+  ansible.builtin.assert:
+    that:
+      - ansible_pkg_mgr == 'apt'
+      - ansible_distribution in ['Ubuntu', 'Debian']
+    fail_msg: "This repo supports Debian/Ubuntu only (found {{ ansible_distribution }})."
+    quiet: true
+  when: ansible_pkg_mgr is defined
+  tags: [always, preflight]
+
+# --- admin password rotation source (see roles/users) ---
+
+- name: Assert exactly one admin-password source is configured
+  ansible.builtin.assert:
+    that:
+      - (users_admin_password_hash | length > 0) != (users_admin_password | length > 0)
+    fail_msg: >-
+      Set exactly ONE of ADMIN_PASSWORD_HASH or ADMIN_PASSWORD in the environment.
+      Neither set = nothing to rotate the factory password to; both set = ambiguous.
+      See docs/SEMAPHORE.md section 4.
+    quiet: true
+  when: preflight_check_admin_password | bool
+  tags: [always, preflight]
+
+- name: Assert the supplied password hash is a real SHA-512 crypt string
+  ansible.builtin.assert:
+    that:
+      - users_admin_password_hash is match('^\$6\$[./A-Za-z0-9]{8,}\$[./A-Za-z0-9]{86}$')
+    fail_msg: >-
+      ADMIN_PASSWORD_HASH is not a SHA-512 crypt string (expected $6$<salt>$<86 chars>).
+      Generate it with: mkpasswd -m sha-512 -S <16-char-salt>
+    quiet: true
+  when:
+    - preflight_check_admin_password | bool
+    - users_admin_password_hash | length > 0
+  tags: [always, preflight]
+
+# no_log: on failure Ansible prints the evaluated 'that:' expressions, which
+# would include the password. The fail_msg is static text and stays readable.
+- name: Assert the plaintext password path is safe
+  ansible.builtin.assert:
+    that:
+      - users_admin_password != preflight_factory_password
+      - users_admin_password | length >= 16
+      - users_admin_password_salt is match('^[./A-Za-z0-9]{8,16}$')
+    fail_msg: >-
+      The plaintext path requires ADMIN_PASSWORD different from the factory
+      password, at least 16 characters, and a FIXED ADMIN_PASSWORD_SALT of 8-16
+      characters from [./A-Za-z0-9]. Without a fixed salt, password_hash generates
+      a new salt on every run and the password changes every time.
+    quiet: true
+  when:
+    - preflight_check_admin_password | bool
+    - users_admin_password | length > 0
+  no_log: true
+  tags: [always, preflight]

@@ -3,20 +3,26 @@
 # Uses the modern keyring method (deb822_repository + signed-by) instead of the
 # deprecated apt_key module or fragile shell commands.
 
-# System packages required to fetch the repository key over HTTPS.
+# python3-debian is required by ansible.builtin.deb822_repository and is NOT
+# present on a minimal Ubuntu cloud image. Without it the repo task fails with
+# "Could not import python modules: debian.deb822".
 - name: Install prerequisites
   ansible.builtin.apt:
     pkg:
       - ca-certificates
       - curl
+      - python3-debian
     state: present
     update_cache: true
+    cache_valid_time: 3600
 
 # The /etc/apt/keyrings directory holds the repository GPG key.
 - name: Ensure /etc/apt/keyrings directory exists
   ansible.builtin.file:
     path: /etc/apt/keyrings
     state: directory
+    owner: root
+    group: root
     mode: '0755'
 
 # Download Docker's GPG key with a native module (idempotent, no shell).
@@ -24,6 +30,8 @@
   ansible.builtin.get_url:
     url: https://download.docker.com/linux/ubuntu/gpg
     dest: /etc/apt/keyrings/docker.asc
+    owner: root
+    group: root
     mode: '0644'
 
 # Register the Docker apt repository using the deb822 format.
@@ -52,20 +60,40 @@
     state: present
     update_cache: true
 
+# docker-ce does not pull the Python SDK, but community.docker modules need it.
+# Without this, "Deploy Portainer Agent" fails with "Failed to import the
+# required Python library (Docker SDK for Python)".
+- name: Install Docker SDK for Python (required by community.docker modules)
+  ansible.builtin.apt:
+    pkg:
+      - python3-docker
+      - python3-requests
+    state: present
+
+- name: Ensure the Docker daemon is running and enabled
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
+
 # Create the 'docker' group to allow daemon access without sudo.
+# Also created by the users role, so that role can run standalone at bootstrap.
 - name: Create "docker" group
   ansible.builtin.group:
     name: docker
     state: present
 
-# Add the primary admin user to the docker group (defined in group_vars/all/vault.yml).
+# NOTE: ansible.builtin.user CREATES this account if it does not exist yet,
+# rather than failing. On a host provisioned outside this repo, check that
+# admin_user is the account you expect before the first run.
 - name: Add admin user to "docker" group
   ansible.builtin.user:
-    name: "{{ vault_admin_user }}"
+    name: "{{ admin_user }}"
     groups: docker
     append: true
 
-# Start the Portainer Agent container so a central Portainer instance can manage this host.
+# Start the Portainer Agent container so a central Portainer instance can manage
+# this host.
 # - /var/run/docker.sock: access to the local Docker daemon
 # - /var/lib/docker/volumes: visibility over Docker volumes
 - name: Deploy Portainer Agent
@@ -79,3 +107,4 @@
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /var/lib/docker/volumes:/var/lib/docker/volumes
+  when: docker_deploy_portainer_agent | bool

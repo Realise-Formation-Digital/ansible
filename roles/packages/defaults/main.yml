@@ -4,7 +4,6 @@
 # System packages installed on all managed hosts.
 #   prometheus-node-exporter  - exports system metrics for Prometheus (port 9100)
 #   nfs-common                - NFS client support for network share mounts
-#   qemu-guest-agent          - integration with the QEMU/Proxmox hypervisor
 #   hdparm                    - disk management utility
 #   inxi                      - system information tool
 #   htop                      - interactive process monitor
@@ -23,12 +22,10 @@
 #   sysstat                   - system activity reporter (iostat, sar, mpstat)
 #   smartmontools             - disk health monitoring via S.M.A.R.T.
 #   apcupsd / apcupsd-doc     - APC UPS management
-#   intel-microcode / iucode-tool - Intel CPU microcode updates
 #   net-tools                 - classic network utilities (ifconfig, netstat, etc.)
 packages_list:
   - prometheus-node-exporter
   - nfs-common
-  - qemu-guest-agent
   - hdparm
   - inxi
   - htop
@@ -48,6 +45,17 @@ packages_list:
   - smartmontools
   - apcupsd
   - apcupsd-doc
+  - net-tools
+
+# Installed only inside a KVM/QEMU guest (a Proxmox VM). The unit does not exist
+# on bare metal or in an LXC container, so starting it there fails.
+#   qemu-guest-agent - integration with the QEMU/Proxmox hypervisor
+packages_list_kvm_guest:
+  - qemu-guest-agent
+
+# Installed only on Intel bare metal. Microcode cannot be loaded from inside a
+# VM or a container.
+#   intel-microcode / iucode-tool - Intel CPU microcode updates
+packages_list_intel_baremetal:
   - intel-microcode
   - iucode-tool
-  - net-tools

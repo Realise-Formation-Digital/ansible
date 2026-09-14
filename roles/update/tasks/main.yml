@@ -1,9 +1,10 @@
 ---
-# Role: update - apt package upgrade and conditional reboot.
-# Used standalone by updates/main.yml and as the first role in first-installation/main.yml.
+# Role: update - apt package upgrade and gated reboot.
+# Used standalone by updates/main.yml and as the second role in
+# first-installation/main.yml (after preflight).
 
 # Update all installed packages to the latest available version.
-# cache_valid_time avoids a new apt-get update if the cache is fresh (< 1h).
+# cache_valid_time avoids a fresh apt-get update if the cache is under 1h old.
 # noqa package-latest: upgrading everything is the explicit purpose of this role.
 - name: Update all packages to the latest version  # noqa: package-latest
   ansible.builtin.apt:
@@ -12,23 +13,38 @@
     name: "*"
     state: latest
 
-# Check whether the system requires a reboot after updates
-# (the file is created automatically by kernel/libc packages).
+# The file is created automatically by kernel/libc packages.
 - name: Check if a reboot is required
   ansible.builtin.stat:
     path: /var/run/reboot-required
     get_checksum: false
-  register: reboot_required_file
+  register: update_reboot_required
 
-# Reboot the server only if the reboot-required file exists.
-# test_command verifies the system is back online after the reboot.
-- name: Reboot the server (if required)
+# Gated: a scheduled run must not reboot production unless explicitly allowed
+# and inside the configured window. test_command confirms the host came back.
+- name: Reboot the server (required, allowed, and inside the reboot window)
   ansible.builtin.reboot:
-    reboot_timeout: 600
+    reboot_timeout: "{{ update_reboot_timeout | int }}"
     test_command: whoami
-  when: reboot_required_file.stat.exists
+  when:
+    - update_reboot_required.stat.exists
+    - update_reboot_allowed | bool
+    - (ansible_date_time.hour | int) >= (update_reboot_window_start_hour | int)
+    - (ansible_date_time.hour | int) < (update_reboot_window_end_hour | int)
 
-# Remove packages that were installed as dependencies and are no longer needed.
+# Make a deliberately skipped reboot visible in the run log, so a pending reboot
+# is never silently lost.
+- name: Report a pending reboot that was intentionally not performed
+  ansible.builtin.debug:
+    msg: >-
+      REBOOT PENDING on {{ inventory_hostname }} - /var/run/reboot-required exists
+      but reboot_allowed={{ update_reboot_allowed | bool }}
+      (window {{ update_reboot_window_start_hour }}-{{ update_reboot_window_end_hour }},
+      host hour {{ ansible_date_time.hour }}).
+  when:
+    - update_reboot_required.stat.exists
+    - not (update_reboot_allowed | bool)
+
 - name: Remove dependencies that are no longer required
   ansible.builtin.apt:
     autoremove: true

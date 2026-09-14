@@ -1,36 +1,41 @@
 ---
 # Tasks for rebooting all switches in a single UniFi site.
-# Called by reboot.yml with loop variable: site (with keys 'name' and 'id').
+# Called by reboot.yml with loop variable: site (keys 'name' and 'id').
+#
+# The UniFi API answers HTTP 200 with {"meta":{"rc":"error"}} on failure, so
+# checking status_code alone would report failed reboots as successes. Every
+# call therefore also asserts meta.rc == 'ok'.
 
-# Retrieve all devices managed by this site.
 - name: "Get all devices for site {{ site.name }}"
   ansible.builtin.uri:
-    url: "https://{{ vault_unifi_host }}/proxy/network/api/s/{{ site.id }}/stat/device"
+    url: "https://{{ unifi_host }}/proxy/network/api/s/{{ site.id }}/stat/device"
     method: GET
     headers:
       Cookie: "{{ unifi_cookie }}"
       X-CSRF-Token: "{{ unifi_csrf_token }}"
-    validate_certs: "{{ vault_unifi_validate_certs }}"
+    validate_certs: "{{ unifi_validate_certs }}"
     status_code: 200
   register: devices_response
+  failed_when: >-
+    devices_response.status != 200
+    or (devices_response.json.meta.rc | default('error')) != 'ok'
 
 # Filter the device list to switches only (UniFi type: "usw").
 - name: "Filter switches for site {{ site.name }}"
   ansible.builtin.set_fact:
     site_switches: "{{ devices_response.json.data | selectattr('type', 'equalto', 'usw') | list }}"
 
-# Display which switches will be rebooted before proceeding.
-- name: "Show switches to be rebooted for site {{ site.name }}"
-  ansible.builtin.debug:
-    msg: "Rebooting: {{ item.name }} (MAC: {{ item.mac }})"
-  loop: "{{ site_switches }}"
-  loop_control:
-    label: "{{ item.name }}"
+- name: "Assert switches were returned for site {{ site.name }}"
+  ansible.builtin.assert:
+    that:
+      - site_switches | length > 0
+    fail_msg: "Site '{{ site.name }}' (id={{ site.id }}) returned 0 switches - wrong site slug?"
+    quiet: true
 
 # Send a restart command to each switch via the device manager API.
 - name: "Reboot switches for site {{ site.name }}"
   ansible.builtin.uri:
-    url: "https://{{ vault_unifi_host }}/proxy/network/api/s/{{ site.id }}/cmd/devmgr"
+    url: "https://{{ unifi_host }}/proxy/network/api/s/{{ site.id }}/cmd/devmgr"
     method: POST
     body_format: json
     body:
@@ -39,8 +44,12 @@
     headers:
       Cookie: "{{ unifi_cookie }}"
       X-CSRF-Token: "{{ unifi_csrf_token }}"
-    validate_certs: "{{ vault_unifi_validate_certs }}"
+    validate_certs: "{{ unifi_validate_certs }}"
     status_code: 200
+  register: reboot_response
+  failed_when: >-
+    reboot_response.status != 200
+    or (reboot_response.json.meta.rc | default('error')) != 'ok'
   loop: "{{ site_switches }}"
   loop_control:
     label: "{{ item.name }} ({{ item.mac }})"

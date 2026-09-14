@@ -1,7 +1,12 @@
 ---
 # Default variables for the security role.
 
-# ufw rules. direction defaults to 'in' when omitted.
+# SSH port. Referenced by the ufw rule below so the two never drift apart.
+security_ssh_port: '22'
+
+# ufw rules, applied IN ORDER and before the default-deny policy is enabled, so
+# the SSH rule is always in place before incoming traffic starts being dropped.
+# direction defaults to 'in' when omitted.
 #   22   SSH
 #   9001 Portainer Agent
 #   9100 Prometheus node exporter
@@ -9,7 +14,7 @@
 #   3000 Grafana web UI
 #   514  outgoing syslog (UDP + TCP) to an external syslog server
 security_ufw_rules:
-  - { rule: allow, port: '22', proto: tcp }
+  - { rule: allow, port: "{{ security_ssh_port }}", proto: tcp }
   - { rule: allow, port: '9001', proto: tcp }
   - { rule: allow, port: '9100', proto: tcp }
   - { rule: allow, port: '9090', proto: tcp }

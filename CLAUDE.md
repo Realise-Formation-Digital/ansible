@@ -4,100 +4,109 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-This is an Ansible repository for managing Ubuntu-based Linux hosts. It targets servers in a homelab/self-hosted environment (Proxmox) and assumes SSH access with privilege escalation (`become: true`). Playbook execution is automated via **Semaphore UI** using the `maintenance` user.
+Ansible repository for managing Ubuntu hosts in a Proxmox homelab. Assumes SSH
+access with privilege escalation (`become: true`). Playbook execution is
+automated via **Semaphore UI**. Full Semaphore setup: `docs/SEMAPHORE.md`.
 
 ## Setup
-
-Install required Ansible collections before running any playbook:
 
 ```bash
 ansible-galaxy collection install -r requirements.yml
 ```
 
-All sensitive variables live in `group_vars/all/vault.yml` (auto-loaded for all hosts). Fill in the values and encrypt before use:
+**There is no vault.** Non-secret config is plaintext in
+`inventory/group_vars/all/main.yml`; secrets come from the environment
+(Semaphore Environment, or `local-secrets.yml` + `ADMIN_PASSWORD_HASH` on the CLI).
 
 ```bash
-ansible-vault encrypt group_vars/all/vault.yml
-ansible-vault edit group_vars/all/vault.yml   # edit after encryption
+cp local-secrets.example.yml local-secrets.yml    # gitignored
+export ADMIN_PASSWORD_HASH='$6$...'               # single quotes
 ```
 
-## Running Playbooks (CLI)
+## Running playbooks (CLI)
 
 ```bash
-# Full first installation on new hosts
-ansible-playbook first-installation/main.yml --ask-vault-pass
+# ONCE per new host: connects as realise with the factory password (needs sshpass)
+ansible-playbook bootstrap/main.yml --limit myvm \
+  -e ansible_user=realise --ask-pass --ask-become-pass
 
-# Routine system updates
-ansible-playbook updates/main.yml --ask-vault-pass
+ansible-playbook first-installation/main.yml --limit myvm
+ansible-playbook updates/main.yml
+ansible-playbook unifi/reboot.yml -i inventory/localhost.yml \
+  -e @local-secrets.yml -e unifi_confirm=true
 
-# Reboot UniFi switches
-ansible-playbook unifi/reboot.yml -i inventory/localhost.yml --ask-vault-pass
-
-# Dry run
-ansible-playbook first-installation/main.yml --check --ask-vault-pass
-
-# Lint
+# dry run / lint
+ansible-playbook first-installation/main.yml --check --diff
 ansible-lint
 ```
 
-## Semaphore UI Setup
-
-### 1. Key Store
-
-Create these entries under **Key Store**:
-
-| Name | Type | Value |
-|------|------|-------|
-| `maintenance-ssh-key` | SSH Key | Private key paired with `vault_maintenance_ssh_public_key` in vault.yml |
-| `vault-password` | Login with password | Password used to encrypt `group_vars/all/vault.yml` |
-
-### 2. Repository
-
-Point Semaphore to this git repository (SSH or HTTPS). Branch: `main`.
-
-### 3. Inventory
-
-Create two inventory entries:
-
-| Name | Type | Path |
-|------|------|------|
-| `hosts` | File | `inventory/hosts.yml` |
-| `localhost` | File | `inventory/localhost.yml` |
-
-### 4. Task Templates
-
-| Template name | Playbook | Inventory | SSH Key | Vault Key |
-|---|---|---|---|---|
-| Update Systems | `updates/main.yml` | `hosts` | `maintenance-ssh-key` | `vault-password` |
-| First Installation | `first-installation/main.yml` | `hosts` | `maintenance-ssh-key` | `vault-password` |
-| UniFi Reboot | `unifi/reboot.yml` | `localhost` | *(none)* | `vault-password` |
-
 ## Architecture
 
-Playbooks are thin and delegate to **roles** under `roles/`. Roles are resolved
-via `roles_path = ./roles` in `ansible.cfg` (relative to the repo root, where
+Playbooks are thin and delegate to **roles** under `roles/`, resolved via
+`roles_path = ./roles` in `ansible.cfg` (relative to the repo root, where
 Semaphore runs playbooks).
 
-Three entry points for managed hosts:
+Four entry points:
 
-- **`first-installation/main.yml`** — Full setup for new hosts. Runs roles in order:
-  1. `update` — apt upgrade + conditional reboot
-  2. `docker` — Docker CE + Portainer Agent (port 9001)
-  3. `packages` — monitoring, diagnostics, and utility tools
-  4. `security` — ufw firewall, fail2ban, unattended-upgrades
-  5. `users` — `maintenance`/admin users + SSH keys + SSH hardening
-
-- **`updates/main.yml`** — Routine patching only (runs the `update` role), scheduled via Semaphore.
-
-- **`unifi/reboot.yml`** — Reboots UniFi switches across 3 sites via REST API. Runs on localhost, no SSH needed. Uses `inventory/localhost.yml`. Kept as a flat playbook (not a role).
+- **`bootstrap/main.yml`** — run ONCE on a brand-new host. The only playbook that
+  authenticates with a password, and the only one that can reach a host where the
+  `ansible` service account does not exist yet. Runs `preflight` then `users`.
+- **`first-installation/main.yml`** — full setup of a bootstrapped host:
+  `preflight` → `update` → `docker` → `packages` → `security` → `users`
+- **`updates/main.yml`** — `preflight` + `update`, scheduled via Semaphore.
+- **`unifi/reboot.yml`** — reboots UniFi switches across sites via REST API on
+  localhost. Uses `inventory/localhost.yml`. Kept flat, not a role.
 
 ### Key notes
 
-- All secrets in `group_vars/all/vault.yml` — one vault file, one password for Semaphore.
-- Role tunables live in each role's `defaults/main.yml` (e.g. `system_packages`, `ufw_rules`, `portainer_agent_version`).
-- Docker apt repo added via `ansible.builtin.deb822_repository` + keyring at `/etc/apt/keyrings/docker.asc` (idempotent, no shell). Requires ansible-core ≥ 2.15.
-- ufw open ports: 22 (SSH), 3000 (Grafana), 9001 (Portainer Agent), 9090 (Prometheus), 9100 (node exporter); outgoing 514 UDP/TCP (syslog).
-- `maintenance` user: passwordless sudo, in `docker` group, SSH key from vault.
-- SSH hardening (`users` role) deploys `/etc/ssh/sshd_config.d/99-hardening.conf` and reloads sshd. It sets `PasswordAuthentication no`: both `maintenance` and `vault_admin_user` need keys in vault (`vault_maintenance_ssh_public_key`, `vault_admin_ssh_public_keys`) before a real run, or they lose SSH access (Proxmox console is the fallback).
-- Portainer Agent pinned to `2.21.0` in `roles/docker/defaults/main.yml`.
-- NTP and timezone in the `packages` role are commented out pending internal NTP server.
+- **`group_vars/` MUST stay under `inventory/`.** Ansible auto-loads `group_vars/`
+  only from the inventory source's directory and the playbook's directory. A
+  repo-root `group_vars/` is adjacent to neither and is silently ignored, making
+  every variable undefined at runtime. `inventory/group_vars/all/` is loaded for
+  both `hosts.yml` and `localhost.yml`. For the same reason the Semaphore
+  inventory type must stay **File**, not static/inline.
+- **Account model:** `ansible` = service account (locked password, key-only,
+  `NOPASSWD` sudo); `realise` = human (password rotated from the factory value
+  `realise`, key-only SSH, sudo *with* password); root locked. The sshd drop-in
+  sets `AllowUsers ansible realise`. The previous `maintenance` account was
+  renamed; removal is opt-in via `users_remove_legacy_maintenance`.
+- **Admin password** is supplied pre-hashed as the `ADMIN_PASSWORD_HASH`
+  environment variable. Plaintext fallback needs `ADMIN_PASSWORD` plus a **fixed**
+  `ADMIN_PASSWORD_SALT`, otherwise `password_hash` draws a new salt every run and
+  the password changes every run. The source vars live in
+  `inventory/group_vars/all/main.yml`, not in `roles/users/defaults/`, because
+  `preflight` validates them and a role's defaults are not visible to an earlier role.
+- **`preflight` is tagged `always`** and listed first in every playbook, so
+  `--tags` cannot skip the validation gate. It rejects truncated/placeholder SSH
+  keys before anything destructive runs.
+- **Lockout interlock** in the `users` role slurps `authorized_keys` of *both*
+  managed accounts and asserts each has a valid key before writing
+  `PasswordAuthentication no`. Checking the connecting user is not enough: at
+  bootstrap that user authenticates with a password.
+- Role tunables live in each role's `defaults/main.yml`: `packages_list`,
+  `packages_list_kvm_guest`, `packages_list_intel_baremetal`,
+  `security_ufw_rules`, `security_ssh_port`, `docker_portainer_agent_version`,
+  `docker_deploy_portainer_agent`, `update_reboot_allowed`,
+  `update_reboot_window_start_hour`/`_end_hour`.
+- Docker apt repo via `ansible.builtin.deb822_repository` + keyring at
+  `/etc/apt/keyrings/docker.asc`. Requires ansible-core >= 2.15, plus
+  `python3-debian` on the target. `community.docker` modules additionally need
+  `python3-docker` on the target — both are installed by the `docker` role.
+- ufw open ports: 22 (SSH), 3000 (Grafana), 9001 (Portainer Agent), 9090
+  (Prometheus), 9100 (node exporter); outgoing 514 UDP/TCP (syslog). Rules are
+  applied before the default-deny policy.
+- `update` role reboots only when required AND `reboot_allowed` AND inside the
+  reboot window (target host local time). Defaults are safe: a schedule passing
+  nothing does not reboot.
+- `unifi/reboot.yml` requires `-e unifi_confirm=true` and checks
+  `meta.rc == 'ok'`, because the UniFi API answers HTTP 200 on failure.
+- **Semaphore installs `collections/requirements.yml`, never the root
+  `requirements.yml`.** Keep the two in sync. Do not create
+  `roles/requirements.yml` — Semaphore installs it with `-p roles --force` and
+  would overwrite this repo's own roles.
+- `no_log` is scoped to individual secret-bearing tasks only, never a play or
+  block: a failed task under `no_log` prints nothing useful and makes the
+  Semaphore alert arrive blank. Diagnostics live in a following un-suppressed
+  `assert`.
+- NTP and timezone in the `packages` role are commented out pending an internal
+  NTP server.

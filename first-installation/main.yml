@@ -1,21 +1,30 @@
 ---
-# First installation playbook for new hosts.
-# Run with: ansible-playbook first-installation/main.yml -i <inventory>
+# Full provisioning for a host that has ALREADY been bootstrapped.
+# Connects as the automation account. For a brand-new host run bootstrap/main.yml
+# first, otherwise the connection fails before task 1.
 #
-# Roles run in order:
-#   update    - upgrade all packages and reboot if required
-#   docker    - install Docker CE and deploy the Portainer Agent
-#   packages  - install monitoring, diagnostics, and utility tools
-#   security  - configure ufw, fail2ban, unattended-upgrades
-#   users     - create maintenance/admin users and harden SSH
+# Tags: preflight | patch | docker | packages | security | users | harden
+# Semaphore Extra CLI Arguments, e.g.: ["--tags","docker,packages","--limit","test"]
+#
+# 'preflight' is tagged 'always', so --tags cannot skip the validation gate.
 
 - name: First installation
-  hosts: all
+  hosts: "{{ target | default('all') }}"
   become: true
+  serial: "{{ batch | default('100%') }}"
+  # A half-provisioned host is worse than a stopped run.
+  any_errors_fatal: true
 
   roles:
-    - update
-    - docker
-    - packages
-    - security
-    - users
+    - role: preflight
+      tags: [always, preflight]
+    - role: update
+      tags: [patch, update]
+    - role: docker
+      tags: [docker]
+    - role: packages
+      tags: [packages]
+    - role: security
+      tags: [security]
+    - role: users
+      tags: [users]

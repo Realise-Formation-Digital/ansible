@@ -1,63 +1,111 @@
 ---
-# Playbook: reboot all UniFi switches across multiple sites via the UniFi OS API.
-# Optionally reboots the UniFi Console itself (vault_unifi_reboot_console: true).
+# Reboots EVERY UniFi switch in EVERY configured site via the UniFi OS API.
+# DESTRUCTIVE - requires an explicit confirmation flag, which also makes this
+# playbook fail by design if someone puts it on a schedule.
 #
 # Targets UniFi OS (UDM, UDM-Pro, Cloud Key Gen2+).
 # Runs entirely on localhost - no SSH connection to UniFi devices required.
-# Credentials and sites are defined in group_vars/all/vault.yml.
+#
+# Credentials come from the Semaphore Environment 'homelab-secrets', or from
+# -e @local-secrets.yml on the CLI.
 #
 # Usage (CLI):
-#   ansible-playbook unifi/reboot.yml -i inventory/localhost.yml --ask-vault-pass
+#   ansible-playbook unifi/reboot.yml -i inventory/localhost.yml \
+#     -e @local-secrets.yml -e unifi_confirm=true
 #
 # Usage (Semaphore):
-#   Inventory: inventory/localhost.yml
-#   Vault key: vault-password (from Key Store)
-#   SSH key:   none required
+#   Inventory:   inventory/localhost.yml
+#   Environment: ansible-runtime + homelab-secrets
+#   Survey var:  unifi_confirm (required, empty default)
+#   SSH key:     none required
 
 - name: Reboot UniFi switches across all sites
   hosts: localhost
   gather_facts: false
 
+  vars:
+    unifi_target_sites: >-
+      {{ (unifi_sites | selectattr('name', 'equalto', unifi_site_filter) | list)
+         if (unifi_site_filter | default('', true) | length > 0)
+         else unifi_sites }}
+
+  pre_tasks:
+    - name: Require explicit confirmation before rebooting network gear
+      ansible.builtin.assert:
+        that:
+          - unifi_confirm | default(false) | bool
+        fail_msg: "Refusing to reboot. Re-run with -e unifi_confirm=true."
+        quiet: true
+      tags: always
+
+    - name: Assert UniFi credentials were supplied
+      ansible.builtin.assert:
+        that:
+          - unifi_host | default('') | length > 0
+          - unifi_username | default('') | length > 0
+          - unifi_password | default('') | length > 0
+          - unifi_target_sites | default([]) | length > 0
+        fail_msg: >-
+          UniFi vars missing. Attach the 'homelab-secrets' Semaphore Environment,
+          or pass -e @local-secrets.yml from the CLI. If unifi_site_filter is set,
+          check that it matches a site name.
+        quiet: true
+      tags: always
+
   tasks:
 
-    # Authenticate against the UniFi OS API once for all sites.
-    # Retrieves the session cookie and CSRF token required for subsequent requests.
+    # Authenticate once for all sites. Retrieves the session cookie and CSRF
+    # token required by every subsequent request.
+    #
+    # no_log is scoped to THIS task only. Never put no_log on a play or a block:
+    # a failed task under no_log prints just "the output has been hidden due to
+    # the fact that 'no_log: true' was specified", which makes the Semaphore
+    # failure alert arrive blank. The diagnostic lives in the next task instead.
     - name: Login to UniFi API
       ansible.builtin.uri:
-        url: "https://{{ vault_unifi_host }}/api/auth/login"
+        url: "https://{{ unifi_host }}/api/auth/login"
         method: POST
         body_format: json
         body:
-          username: "{{ vault_unifi_username }}"
-          password: "{{ vault_unifi_password }}"
-        validate_certs: "{{ vault_unifi_validate_certs }}"
+          username: "{{ unifi_username }}"
+          password: "{{ unifi_password }}"
+        validate_certs: "{{ unifi_validate_certs }}"
         status_code: 200
       register: login_response
+      no_log: true
 
-    # Store session credentials for reuse across all site iterations.
+    - name: Assert login produced a usable session (message is safe to log)
+      ansible.builtin.assert:
+        that:
+          - login_response.x_csrf_token | default('') | length > 0
+          - login_response.cookies_string | default('') | length > 0
+        fail_msg: >-
+          FAILED: UniFi login to {{ unifi_host }} returned no CSRF token or session
+          cookie - check unifi_username / unifi_password / unifi_validate_certs.
+        quiet: true
+
     - name: Store session credentials
       ansible.builtin.set_fact:
-        unifi_csrf_token: "{{ login_response.x_csrf_token | default('') }}"
+        unifi_csrf_token: "{{ login_response.x_csrf_token }}"
         unifi_cookie: "{{ login_response.cookies_string }}"
+      no_log: true
 
-    # Process each site: fetch devices, filter switches, reboot them.
     # include_tasks is required here (import_tasks does not support loops).
     - name: Reboot switches for each site
       ansible.builtin.include_tasks: tasks/reboot_site.yml
-      loop: "{{ vault_unifi_sites }}"
+      loop: "{{ unifi_target_sites }}"
       loop_control:
         loop_var: site
         label: "{{ site.name }}"
 
-    # Reboot the UniFi Console itself. Runs last to keep the API available
-    # for all switch reboot commands above. Disabled by default.
+    # Runs last to keep the API available for all switch reboot commands above.
     - name: Reboot UniFi Console
       ansible.builtin.uri:
-        url: "https://{{ vault_unifi_host }}/api/system/reboot"
+        url: "https://{{ unifi_host }}/api/system/reboot"
         method: POST
         headers:
           Cookie: "{{ unifi_cookie }}"
           X-CSRF-Token: "{{ unifi_csrf_token }}"
-        validate_certs: "{{ vault_unifi_validate_certs }}"
+        validate_certs: "{{ unifi_validate_certs }}"
         status_code: 200
-      when: vault_unifi_reboot_console | bool
+      when: unifi_reboot_console | bool

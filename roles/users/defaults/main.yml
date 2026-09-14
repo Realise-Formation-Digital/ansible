@@ -1,0 +1,18 @@
+---
+# Default variables for the users role.
+# The admin-password source vars live in inventory/group_vars/all/main.yml
+# because the preflight role validates them before this role runs.
+
+# Write authorized_keys exclusively (removes unmanaged keys).
+users_authorized_keys_exclusive: true
+
+# Master switch for the sshd hardening drop-in.
+users_harden_ssh: true
+
+# Lock the root account password. Root access via sudo only.
+users_lock_root: true
+
+# Remove the previous automation account. Enable ONLY once the new service
+# account is verified working on every host.
+users_remove_legacy_maintenance: false
+users_legacy_automation_user: maintenance
